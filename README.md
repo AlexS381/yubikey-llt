@@ -2,14 +2,40 @@
 
 An interactive tool that enables YubiKey authentication (FIDO2 with PIN) for `sudo` and for the login and lock screen on several Linux distributions, using [pam-u2f](https://github.com/Yubico/pam-u2f).
 
-## How it works
+## Features
 
-- **Key or password, not both.** The tool adds a `sufficient` rule: you can authenticate with YubiKey + PIN, or with your usual password. The YubiKey is a convenient alternative, not a second factor. Anyone who knows your password can still log in.
-- **Surgical PAM edits.** The tool adds exactly three lines to each PAM file, between two markers, right before the line that loads the main password stack. Checks placed above it (for example `pam_nologin` or "root cannot log in on GDM") stay in force. Uninstalling removes exactly that block.
-- **Tested before the login screen.** `sudo` is configured first and you test it. The login screen is touched only if the test succeeds. If it fails, the `sudo` change is removed automatically.
-- **Backups.** Every modified file is copied to `/var/backups/yubikey-llt/` before each change. The first copy ever is kept as `<name>.orig`.
-- **Central key file.** Keys are stored in `/etc/Yubico/u2f_keys`, so they are readable at the login screen even with an encrypted home directory. The origin is fixed (`pam://yubikey-llt`), so renaming the computer does not invalidate the keys.
-- **Minimal root code.** The menu runs as your user. Only a small helper inside the script runs as root, through `sudo`, and it only accepts a fixed list of actions and PAM files.
+- **Guided steps.** Every operation runs in the terminal with numbered steps: insert the key, type the PIN, touch the key, key registered. Technical output (package manager, `pamu2fcfg`, ...) goes to `/var/log/yubikey-llt.log`; the screen shows only the steps and, on error, the path of the log.
+- **FIDO2 PIN handling.** If the key has no PIN, the tool sets one (`fido2-token`, or `ykman` with the syntax of the installed version). Before each PIN request it shows the attempts left. After 3 wrong PINs in a row it asks to remove and insert the key again. Below 3 attempts left it shows a warning in red: after 8 wrong PINs in total the PIN is blocked for good and only a FIDO2 reset can unblock it, deleting all registrations on the key.
+- **Three access modes** (same mode for `sudo` and the login screen), described below.
+- **Tested changes.** Every change to `sudo` is tested right away by a real `sudo` call. If the test fails, the previous configuration is put back automatically.
+- **Installation status.** At every start the tool shows what is configured. If the installation is incomplete (for example: `sudo` active, login screen not active), it says so and offers to complete it.
+- **Surgical PAM edits.** The YubiKey lines are placed between two markers, right before the line that loads the main password stack, so the checks above it (for example `pam_nologin` or "root cannot log in on GDM") stay in force. Only that block is ever changed or removed. Every modified file is copied to `/var/backups/yubikey-llt/` first; the first copy is kept as `<name>.orig`.
+- **Central key file.** Keys are stored in `/etc/Yubico/u2f_keys`, readable at the login screen even with an encrypted home directory. The origin is fixed (`pam://yubikey-llt`), so renaming the computer does not invalidate the keys.
+- **Users without a key are not affected.** Users with a registered key are members of the `yubikey-llt` group, and the YubiKey lines apply only to them. Other users keep using their password, in every mode.
+- **Clean uninstall.** Removes the YubiKey lines, optionally the registered keys, and optionally (default: no) the packages that the installation added. Packages that were already installed are never removed.
+- **Emergency restore from a live system**, described below.
+
+## Access modes
+
+| Mode | What is asked | Without the key |
+| --- | --- | --- |
+| 1. YubiKey or password (default) | PIN and touch of the key, or the account password instead | the password is asked |
+| 2. YubiKey and password | PIN and touch of the key, then the account password as well | access denied, even with the right password |
+| 3. YubiKey only | PIN and touch of the key; the password is not accepted | access denied |
+
+A new installation always starts in mode 1. Modes 2 and 3 can be chosen from the menu (**Change access mode**) only when a backup key is already registered; the tool shows an explicit warning and asks for confirmation (default: no).
+
+**Important for modes 2 and 3.** The text console (`Ctrl+Alt+F3`) is not a way out: the password lets you log in there, but `sudo` still requires the key, so the change cannot be undone from the console. Without a working key, the only way out is the emergency restore from a live system.
+
+## Emergency restore (from a live system)
+
+If you can no longer authenticate (key lost or broken in mode 2 or 3):
+
+1. Start the computer from a live USB of any supported distribution.
+2. Copy this tool to the live system and run it from a terminal. The live system is detected automatically and only the emergency restore is offered.
+3. Choose the partition of the blocked system from the list. Encrypted partitions (LUKS) ask for the disk passphrase; LVM volumes and btrfs subvolumes (`@`, `root`) are handled.
+4. Choose **Remove the YubiKey lines** (recommended) or **Put back the original copies** from `/var/backups/yubikey-llt`.
+5. The partition is unmounted. Restart without the live USB and log in with your password.
 
 ## Supported distributions
 
@@ -23,13 +49,15 @@ An interactive tool that enables YubiKey authentication (FIDO2 with PIN) for `su
 
 Derivatives are detected through `ID_LIKE` in `/etc/os-release`, so other Ubuntu-, Debian-, Fedora- or Arch-based systems usually work too.
 
+Packages installed: `libpam-u2f`, `pamu2fcfg`, `fido2-tools`, `yubikey-manager` (Debian family); `pam-u2f`, `pamu2fcfg`, `fido2-tools`, `yubikey-manager` (Fedora); `pam-u2f`, `libfido2`, `yubikey-manager` (Arch). `fido2-token` is used to read and set the PIN; `ykman` is used as a fallback and to show the key details in the status.
+
 Not covered: the KDE Plasma lock screen and other lock screens with their own PAM file. They keep asking for the password.
 
 ## Prerequisites
 
-- `zenity` (`sudo apt install zenity`, `sudo dnf install zenity`, `sudo pacman -S zenity`)
-- A user with `sudo` rights
-- A YubiKey with FIDO2 support **and a FIDO2 PIN already set**. To set it: `ykman fido access change-pin` (from the `yubikey-manager` package, which the tool installs).
+- A user with `sudo` rights.
+- A YubiKey with FIDO2 support.
+- `zenity` is used for the menu when it is available in a graphical session; otherwise (for example on a text console) the menu is shown in the terminal. It is not installed by the tool.
 
 ## Installation and usage
 
@@ -46,9 +74,21 @@ Not covered: the KDE Plasma lock screen and other lock screens with their own PA
    chmod +x Yubiko_login_install.sh
    ./Yubiko_login_install.sh
    ```
-   The integrity check is shown first, then the menu appears in a window. The password and the YubiKey PIN are typed in the terminal.
-4. Choose **Install and configure** and follow the instructions.
-5. Choose **Add a backup key** and register a second YubiKey. Without it, losing the key means falling back to the password.
+   The integrity check is shown first, then the status and the menu. Administrator rights are asked once per operation.
+4. Choose **Install / complete the installation** and follow the steps.
+5. Choose **Add a backup key** and register a second YubiKey.
+
+Menu:
+
+| Entry | What it does |
+| --- | --- |
+| Install / complete the installation | Installs the packages, registers the key, enables and tests `sudo`, then (on confirmation) the login and lock screen. Steps already done are skipped. |
+| Add a backup key | Asks to remove the first key and insert the backup key, then registers it. |
+| Register the main key again | Replaces all keys of the user with the inserted key. Available in mode 1 only. |
+| Change access mode | Switches between modes 1, 2 and 3 for `sudo` and the login screen together. |
+| Show status | Packages, registered keys, `sudo` and login screen with their mode, and model, serial number and firmware of the inserted YubiKey (when `ykman` is available). |
+| Uninstall | Removes the YubiKey lines; optionally the keys and the added packages. |
+| Emergency restore (from a live system) | See above. |
 
 The language follows the system language (`LANG`). Italian and English are included; other languages can be added as `lang/lang_xx.sh`. Language files are read, never executed: only lines of the form `NAME="text"` are used.
 
@@ -83,17 +123,20 @@ git push
 
 Copies downloaded before an update will show a red hash: users should download the latest version.
 
-## FIDO2 PIN warning
+## Files used by the tool
 
-After 8 wrong PIN attempts the FIDO2 application of the YubiKey is locked and must be reset. A reset deletes **all** FIDO2 credentials on the key, including passkeys for websites.
-
-## Uninstalling
-
-Use **Restore (uninstall)** from the menu. It removes the YubiKey block from every PAM file it manages and, if you choose, deletes your registered keys.
+| Path | Content |
+| --- | --- |
+| `/etc/pam.d/sudo`, `/etc/pam.d/gdm-password`, `/etc/pam.d/lightdm`, `/etc/pam.d/sddm`, `/etc/pam.d/cosmic-greeter`, `/etc/pam.d/cinnamon-screensaver` | PAM files that may receive the YubiKey block |
+| `/etc/Yubico/u2f_keys` | Registered keys |
+| `/var/backups/yubikey-llt/` | Backups of every modified file |
+| `/var/lib/yubikey-llt/state` | Installation state (mode, packages added) |
+| `/var/log/yubikey-llt.log` | Technical log |
+| `/etc/udev/rules.d/70-yubikey-llt.rules` | Only on Pop!_OS (COSMIC greeter) |
 
 ## Manual recovery
 
-If something goes wrong and you cannot use `sudo`, the password still works thanks to the `sufficient` rule. If you need to undo the change by hand (from a root shell, a TTY with `Ctrl+Alt+F3`, or a live USB with the disk mounted):
+In mode 1 the password always works. From a root shell, or from a live system with the disk mounted, the YubiKey block can also be removed by hand:
 
 ```bash
 # remove the YubiKey block from a PAM file
@@ -101,5 +144,3 @@ sudo sed -i '/^# yubikey-llt: begin$/,/^# yubikey-llt: end$/d' /etc/pam.d/sudo
 # or restore the original copy
 sudo cp /var/backups/yubikey-llt/sudo.orig /etc/pam.d/sudo
 ```
-
-Files the tool may modify: `/etc/pam.d/sudo`, `/etc/pam.d/gdm-password`, `/etc/pam.d/lightdm`, `/etc/pam.d/sddm`, `/etc/pam.d/cosmic-greeter`, `/etc/pam.d/cinnamon-screensaver`, `/etc/Yubico/u2f_keys`, and on Pop!_OS `/etc/udev/rules.d/70-yubikey-llt.rules`.
