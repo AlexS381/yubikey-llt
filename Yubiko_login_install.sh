@@ -80,7 +80,7 @@ MSG_LOG_HINT="Technical details are in the log:"
 MSG_RUN_AS_USER="Run this script as a normal user, without sudo. It asks for administrator rights when needed."
 MSG_NEED_TERMINAL="Start this script from a terminal: PIN and confirmations are typed there."
 MSG_OS_UNSUPPORTED="Unsupported operating system:"
-MSG_SUDO_FAILED="Administrator rights (sudo) were not granted. In modes 2 and 3 sudo requires the YubiKey."
+MSG_SUDO_FAILED="Administrator rights (sudo) were not granted. In mode 2 (YubiKey and password) and mode 3 (YubiKey only) sudo requires the YubiKey."
 MSG_ROOT_ONLY="This part must run as root."
 MSG_UNKNOWN_USER="Unknown user:"
 
@@ -95,6 +95,10 @@ MSG_VERIFY_YOURSELF="For maximum safety, compare the local hash above yourself w
 MSG_PROCEED_ANYWAY="Do you want to continue anyway?"
 
 MSG_STATUS_TITLE="Current status"
+MSG_STATUS_INSTALL="Installation"
+MSG_STATUS_COMPLETE="Complete"
+MSG_STATUS_NOT_INSTALLED="Not installed"
+MSG_STATUS_PARTIAL="Incomplete"
 MSG_STATUS_PACKAGES="Packages (pam-u2f)"
 MSG_STATUS_KEYS="Registered keys for"
 MSG_STATUS_SUDO="sudo"
@@ -105,6 +109,9 @@ MSG_STATUS_INSTALLED="installed"
 MSG_STATUS_MISSING="not installed"
 MSG_STATUS_NO_DM="no supported login screen found"
 MSG_STATUS_MODE="mode"
+MSG_MODE_NAME_1="YubiKey or password"
+MSG_MODE_NAME_2="YubiKey and password"
+MSG_MODE_NAME_3="YubiKey only"
 MSG_STATUS_KEY_INSERTED="Inserted YubiKey"
 MSG_STATUS_NO_KEY_INSERTED="none"
 MSG_STATUS_MODEL="Model"
@@ -130,7 +137,7 @@ MSG_UDEV_FAIL="Could not install the udev rule."
 MSG_STEP_KEY="Registering the YubiKey"
 MSG_KEY_ALREADY="Keys already registered for this user:"
 MSG_STEP_SUDO="Enabling the YubiKey for sudo"
-MSG_SUDO_ALREADY="sudo is already configured."
+MSG_SUDO_ALREADY="sudo is already configured in"
 MSG_STEP_LOGIN="Enabling the YubiKey for the login and lock screen"
 MSG_LOGIN_ALREADY="The login screen is already configured."
 MSG_LOGIN_QUESTION="sudo works with the YubiKey. Enable it for the login and lock screen too?"
@@ -178,7 +185,7 @@ MSG_BACKUP_REMOVE_FIRST="Remove the first key and insert the backup key."
 MSG_BACKUP_DONE="Backup key added. Registered keys:"
 MSG_REREG_TITLE="Register the main key again"
 MSG_REREG_CONFIRM="All keys registered for this user will be replaced by the key you insert now. Continue?"
-MSG_REREG_MODE_BLOCK="In mode 2 or 3 the keys cannot be replaced: switch to mode 1 first."
+MSG_REREG_MODE_BLOCK="In mode 2 (YubiKey and password) or 3 (YubiKey only) the keys cannot be replaced: switch to mode 1 (YubiKey or password) first."
 MSG_REREG_DONE="Key registered again. Register a backup key again too."
 
 MSG_MODE_TITLE="Change access mode"
@@ -189,7 +196,7 @@ MSG_MODE_3="3. YubiKey only: PIN and touch of the key. The password is not accep
 MSG_MODE_APPLIES="The mode applies to sudo and to the login and lock screen together."
 MSG_MODE_CHOOSE="Choose the mode (1, 2 or 3), or Enter to cancel:"
 MSG_MODE_SAME="This is already the current mode."
-MSG_MODE_NEED_BACKUP="Modes 2 and 3 require a backup key already registered (at least 2 keys). Add one from the menu first."
+MSG_MODE_NEED_BACKUP="Mode 2 (YubiKey and password) and mode 3 (YubiKey only) require a backup key already registered (at least 2 keys). Add one from the menu first."
 MSG_MODE_WARN_TITLE="READ CAREFULLY"
 MSG_MODE_WARN_1="Without a working YubiKey you will not be able to use sudo, and you will not be able to log in from the login screen."
 MSG_MODE_WARN_2="The text console (Ctrl+Alt+F3) is NOT a way out: it accepts the password to log in, but sudo still requires the key, so you cannot undo the change from there."
@@ -409,33 +416,63 @@ print_key_info() {
     return 0
 }
 
-# Prints the status summary. Sets STATUS_INCOMPLETE=1 when the installation is unfinished.
+# Mode number followed by its description, e.g. "mode 1 (YubiKey or password)".
+mode_label() {
+    local n=$1 name=""
+    case "$n" in
+        1) name=$MSG_MODE_NAME_1 ;;
+        2) name=$MSG_MODE_NAME_2 ;;
+        3) name=$MSG_MODE_NAME_3 ;;
+    esac
+    if [[ -n "$name" ]]; then echo "$MSG_STATUS_MODE $n ($name)"; else echo "$MSG_STATUS_MODE $n"; fi
+}
+
+# Prints the status summary. The first line is the overall installation state:
+# complete, not installed or incomplete. Sets STATUS_INCOMPLETE=1 when the
+# installation was started but is unfinished.
+# The installation counts as started only when a key is registered or sudo /
+# login screen is active: a state file holding only the list of packages kept
+# after an uninstall does not count.
 print_status() {
     local user=$1 keys mode lmode started=0 pkgs
     keys=$(key_count "$user")
     mode=$(current_mode)
     lmode=$(login_mode)
-    title "$MSG_STATUS_TITLE"
-    if pam_module_installed; then pkgs=1; say "$MSG_STATUS_PACKAGES: ${C_GREEN}$MSG_STATUS_INSTALLED${C_RESET}"
-    else pkgs=0; say "$MSG_STATUS_PACKAGES: ${C_YELLOW}$MSG_STATUS_MISSING${C_RESET}"; fi
-    if [[ "$keys" -gt 0 ]]; then say "$MSG_STATUS_KEYS $user: ${C_GREEN}$keys${C_RESET}"
-    else say "$MSG_STATUS_KEYS $user: ${C_YELLOW}0${C_RESET}"; fi
-    if [[ "$mode" -gt 0 ]]; then say "$MSG_STATUS_SUDO: ${C_GREEN}$MSG_STATUS_ACTIVE ($MSG_STATUS_MODE $mode)${C_RESET}"
-    else say "$MSG_STATUS_SUDO: ${C_YELLOW}$MSG_STATUS_INACTIVE${C_RESET}"; fi
-    if [[ -z "$DM_PAM" ]]; then say "$MSG_STATUS_LOGIN: $MSG_STATUS_NO_DM"
-    elif [[ "$lmode" -gt 0 ]]; then say "$MSG_STATUS_LOGIN ($DM_NAME): ${C_GREEN}$MSG_STATUS_ACTIVE ($MSG_STATUS_MODE $lmode)${C_RESET}"
-    else say "$MSG_STATUS_LOGIN ($DM_NAME): ${C_YELLOW}$MSG_STATUS_INACTIVE${C_RESET}"; fi
-    print_key_info
-
-    [[ -f "$STATE_FILE" || "$keys" -gt 0 || "$mode" -gt 0 ]] && started=1
+    if pam_module_installed; then pkgs=1; else pkgs=0; fi
+    [[ "$keys" -gt 0 || "$mode" -gt 0 || "$lmode" -gt 0 ]] && started=1
     STATUS_INCOMPLETE=0
     if [[ $started -eq 1 ]]; then
         if [[ $pkgs -eq 0 || "$keys" -eq 0 || "$mode" -eq 0 ]] || [[ -n "$DM_PAM" && "$lmode" -eq 0 ]]; then
             STATUS_INCOMPLETE=1
-            echo
-            warn "$MSG_INCOMPLETE"
         fi
     fi
+
+    title "$MSG_STATUS_TITLE"
+    if [[ $started -eq 0 ]]; then say "$MSG_STATUS_INSTALL: $MSG_STATUS_NOT_INSTALLED"
+    elif [[ $STATUS_INCOMPLETE -eq 1 ]]; then say "$MSG_STATUS_INSTALL: ${C_YELLOW}$MSG_STATUS_PARTIAL${C_RESET}"
+    else say "$MSG_STATUS_INSTALL: ${C_GREEN}$MSG_STATUS_COMPLETE${C_RESET}"; fi
+    if [[ $pkgs -eq 1 ]]; then say "$MSG_STATUS_PACKAGES: ${C_GREEN}$MSG_STATUS_INSTALLED${C_RESET}"
+    else say "$MSG_STATUS_PACKAGES: ${C_YELLOW}$MSG_STATUS_MISSING${C_RESET}"; fi
+    if [[ "$keys" -gt 0 ]]; then say "$MSG_STATUS_KEYS $user: ${C_GREEN}$keys${C_RESET}"
+    else say "$MSG_STATUS_KEYS $user: ${C_YELLOW}0${C_RESET}"; fi
+    if [[ "$mode" -gt 0 ]]; then say "$MSG_STATUS_SUDO: ${C_GREEN}$MSG_STATUS_ACTIVE, $(mode_label "$mode")${C_RESET}"
+    else say "$MSG_STATUS_SUDO: ${C_YELLOW}$MSG_STATUS_INACTIVE${C_RESET}"; fi
+    if [[ -z "$DM_PAM" ]]; then say "$MSG_STATUS_LOGIN: $MSG_STATUS_NO_DM"
+    elif [[ "$lmode" -gt 0 ]]; then say "$MSG_STATUS_LOGIN ($DM_NAME): ${C_GREEN}$MSG_STATUS_ACTIVE, $(mode_label "$lmode")${C_RESET}"
+    else say "$MSG_STATUS_LOGIN ($DM_NAME): ${C_YELLOW}$MSG_STATUS_INACTIVE${C_RESET}"; fi
+    print_key_info
+}
+
+# Asks whether to complete an unfinished installation: in a zenity window when
+# the graphical interface is available, otherwise in the terminal.
+ask_complete_now() {
+    if has_display; then
+        zenity --question --title="$MSG_TITLE" --width=420 \
+            --text="$MSG_STATUS_INSTALL: $MSG_STATUS_PARTIAL\n\n$MSG_COMPLETE_NOW" 2>/dev/null
+        return
+    fi
+    echo
+    ask_yn "$MSG_COMPLETE_NOW" Y
 }
 
 # ==============================================================================
@@ -1034,7 +1071,7 @@ ui_install() {
     step 4 $total "$MSG_STEP_SUDO"
     if [[ "$(current_mode)" -gt 0 ]]; then
         mode=$(current_mode)
-        ok "$MSG_SUDO_ALREADY ($MSG_STATUS_MODE $mode)"
+        ok "$MSG_SUDO_ALREADY $(mode_label "$mode")."
     else
         apply_sudo_mode_tested "$mode" || return 1
     fi
@@ -1092,7 +1129,7 @@ ui_change_mode() {
         return 1
     fi
     print_incomplete_note
-    say "$MSG_MODE_CURRENT $current"
+    say "$MSG_MODE_CURRENT $(mode_label "$current")"
     echo
     say "$MSG_MODE_1"
     say "$MSG_MODE_2"
@@ -1128,7 +1165,7 @@ ui_change_mode() {
         fi
     done
     state_set MODE "$choice"
-    ok "$MSG_MODE_DONE $choice"
+    ok "$MSG_MODE_DONE $(mode_label "$choice")"
 }
 
 ui_restore() {
@@ -1298,7 +1335,7 @@ ui_emergency() {
         return 0
     fi
     say "$MSG_EMERG_FOUND"
-    for f in "${files[@]}"; do say "  - /etc/pam.d/$(basename "$f") ($MSG_STATUS_MODE $(pam_file_mode "$f"))"; done
+    for f in "${files[@]}"; do say "  - /etc/pam.d/$(basename "$f"): $(mode_label "$(pam_file_mode "$f")")"; done
     echo
     say "$MSG_EMERG_ACTION"
     say "$MSG_EMERG_OPT_REMOVE"
@@ -1436,7 +1473,7 @@ main() {
     detect_dm
 
     print_status "$CURRENT_USER"
-    if [[ "$STATUS_INCOMPLETE" -eq 1 ]] && ask_yn "$MSG_COMPLETE_NOW" Y; then
+    if [[ "$STATUS_INCOMPLETE" -eq 1 ]] && ask_complete_now; then
         run_root install
         pause "$MSG_BACK_TO_MENU"
     fi

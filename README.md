@@ -8,28 +8,32 @@ An interactive tool that enables YubiKey authentication (FIDO2 with PIN) for `su
 - **FIDO2 PIN handling.** If the key has no PIN, the tool sets one (`fido2-token`, or `ykman` with the syntax of the installed version). Before each PIN request it shows the attempts left. After 3 wrong PINs in a row it asks to remove and insert the key again. Below 3 attempts left it shows a warning in red: after 8 wrong PINs in total the PIN is blocked for good and only a FIDO2 reset can unblock it, deleting all registrations on the key.
 - **Three access modes** (same mode for `sudo` and the login screen), described below.
 - **Tested changes.** Every change to `sudo` is tested right away by a real `sudo` call. If the test fails, the previous configuration is put back automatically.
-- **Installation status.** At every start the tool shows what is configured. If the installation is incomplete (for example: `sudo` active, login screen not active), it says so and offers to complete it.
+- **Installation status.** At every start the tool shows what is configured. The first line gives the overall state: **Complete** (green), **Incomplete** (yellow) or **Not installed**; the items still missing are shown in yellow below it. When the installation is incomplete (for example: `sudo` active, login screen not active), the tool offers to complete it, in a window when the graphical interface is available, otherwise in the terminal. Packages left installed after an uninstall do not count as a started installation.
 - **Surgical PAM edits.** The YubiKey lines are placed between two markers, right before the line that loads the main password stack, so the checks above it (for example `pam_nologin` or "root cannot log in on GDM") stay in force. Only that block is ever changed or removed. Every modified file is copied to `/var/backups/yubikey-llt/` first; the first copy is kept as `<name>.orig`.
 - **Central key file.** Keys are stored in `/etc/Yubico/u2f_keys`, readable at the login screen even with an encrypted home directory. The origin is fixed (`pam://yubikey-llt`), so renaming the computer does not invalidate the keys.
 - **Users without a key are not affected.** Users with a registered key are members of the `yubikey-llt` group, and the YubiKey lines apply only to them. Other users keep using their password, in every mode.
 - **Clean uninstall.** Removes the YubiKey lines, optionally the registered keys, and optionally (default: no) the packages that the installation added. Packages that were already installed are never removed.
 - **Emergency restore from a live system**, described below.
 
+## How it works
+
+The diagrams in [docs/FLOWCHART.md](docs/FLOWCHART.md) show each operation step by step: startup and menu, installation, change of access mode, emergency restore and uninstall.
+
 ## Access modes
 
 | Mode | What is asked | Without the key |
 | --- | --- | --- |
-| 1. YubiKey or password (default) | PIN and touch of the key, or the account password instead | the password is asked |
-| 2. YubiKey and password | PIN and touch of the key, then the account password as well | access denied, even with the right password |
-| 3. YubiKey only | PIN and touch of the key; the password is not accepted | access denied |
+| 1 (YubiKey or password), default | PIN and touch of the key, or the account password instead | the password is asked |
+| 2 (YubiKey and password) | PIN and touch of the key, then the account password as well | access denied, even with the right password |
+| 3 (YubiKey only) | PIN and touch of the key; the password is not accepted | access denied |
 
-A new installation always starts in mode 1. Modes 2 and 3 can be chosen from the menu (**Change access mode**) only when a backup key is already registered; the tool shows an explicit warning and asks for confirmation (default: no).
+A new installation always starts in mode 1 (YubiKey or password). Mode 2 (YubiKey and password) and mode 3 (YubiKey only) can be chosen from the menu (**Change access mode**) only when a backup key is already registered; the tool shows an explicit warning and asks for confirmation (default: no). The tool always shows the mode number together with its description, for example "mode 2 (YubiKey and password)".
 
-**Important for modes 2 and 3.** The text console (`Ctrl+Alt+F3`) is not a way out: the password lets you log in there, but `sudo` still requires the key, so the change cannot be undone from the console. Without a working key, the only way out is the emergency restore from a live system.
+**Important for mode 2 (YubiKey and password) and mode 3 (YubiKey only).** The text console (`Ctrl+Alt+F3`) is not a way out: the password lets you log in there, but `sudo` still requires the key, so the change cannot be undone from the console. Without a working key, the only way out is the emergency restore from a live system.
 
 ## Emergency restore (from a live system)
 
-If you can no longer authenticate (key lost or broken in mode 2 or 3):
+If you can no longer authenticate because the key is lost or broken in mode 2 (YubiKey and password) or mode 3 (YubiKey only):
 
 1. Start the computer from a live USB of any supported distribution.
 2. Copy this tool to the live system and run it from a terminal. The live system is detected automatically and only the emergency restore is offered.
@@ -84,9 +88,9 @@ Menu:
 | --- | --- |
 | Install / complete the installation | Installs the packages, registers the key, enables and tests `sudo`, then (on confirmation) the login and lock screen. Steps already done are skipped. |
 | Add a backup key | Asks to remove the first key and insert the backup key, then registers it. |
-| Register the main key again | Replaces all keys of the user with the inserted key. Available in mode 1 only. |
-| Change access mode | Switches between modes 1, 2 and 3 for `sudo` and the login screen together. |
-| Show status | Packages, registered keys, `sudo` and login screen with their mode, and model, serial number and firmware of the inserted YubiKey (when `ykman` is available). |
+| Register the main key again | Replaces all keys of the user with the inserted key. Available in mode 1 (YubiKey or password) only. |
+| Change access mode | Switches between mode 1 (YubiKey or password), mode 2 (YubiKey and password) and mode 3 (YubiKey only), for `sudo` and the login screen together. |
+| Show status | Installation state (complete, incomplete, not installed), packages, registered keys, `sudo` and login screen with their mode, and model, serial number and firmware of the inserted YubiKey (when `ykman` is available). |
 | Uninstall | Removes the YubiKey lines; optionally the keys and the added packages. |
 | Emergency restore (from a live system) | See above. |
 
@@ -136,7 +140,7 @@ Copies downloaded before an update will show a red hash: users should download t
 
 ## Manual recovery
 
-In mode 1 the password always works. From a root shell, or from a live system with the disk mounted, the YubiKey block can also be removed by hand:
+In mode 1 (YubiKey or password) the password always works. From a root shell, or from a live system with the disk mounted, the YubiKey block can also be removed by hand:
 
 ```bash
 # remove the YubiKey block from a PAM file

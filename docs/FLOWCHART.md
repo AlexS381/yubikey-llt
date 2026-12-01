@@ -16,10 +16,17 @@ flowchart TD
     E --> L{"Running from a<br/>live system?"}
     L -- "Yes" --> LV["Offer the emergency restore<br/>see diagram 4"]
     L -- "No" --> S["Detect the distribution<br/>and login screen<br/>Show the current status"]
-    S --> G{"Incomplete<br/>installation?"}
-    G -- "Yes" --> H["Offer to complete it"]
-    G -- "No" --> W
-    H --> W{"Graphical session<br/>with zenity?"}
+    S --> G{"Installation:<br/>Complete, Not installed<br/>or Incomplete?"}
+    G -- "Complete or<br/>Not installed" --> W
+    G -- "Incomplete" --> GW{"Graphical session<br/>with zenity?"}
+    GW -- "Yes" --> HW["Complete the installation now?<br/>asked in a window"]
+    GW -- "No" --> HT["Complete the installation now?<br/>asked in the terminal [Y/n]"]
+    HW -- "Yes" --> D2b["Install / complete<br/>see diagram 2"]
+    HT -- "Y" --> D2b
+    HW -- "No" --> W
+    HT -- "n" --> W
+    D2b --> W
+    W{"Graphical session<br/>with zenity?"}
     W -- "Yes" --> MW["Menu in a window"]
     W -- "No" --> MT["Numbered menu<br/>in the terminal"]
     MW --> M[["Main menu"]]
@@ -40,6 +47,8 @@ flowchart TD
     M7 -.-> D4["see diagram 4"]
 ```
 
+The status starts with the overall state: **Complete** (green), **Incomplete** (yellow) or **Not installed**, followed by packages, registered keys, `sudo` and login screen. Packages left installed after an uninstall do not count as a started installation. The mode is always shown with its description, for example "mode 1 (YubiKey or password)".
+
 Every action runs in the terminal, where you type your password and the YubiKey PIN. When it ends, Enter brings you back to the menu.
 
 ## 2. Install / complete the installation
@@ -57,7 +66,7 @@ flowchart TD
     E --> F["Show the remaining PIN attempts"]
     F --> G["Enter the PIN<br/>and touch the key"]
     G --> H["Register the key in<br/>/etc/Yubico/u2f_keys"]
-    H --> I["Enable the YubiKey for sudo<br/>in mode 1, after a backup<br/>of the PAM file"]
+    H --> I["Enable the YubiKey for sudo<br/>in mode 1 (YubiKey or password),<br/>after a backup<br/>of the PAM file"]
     I --> J{"sudo test<br/>passed?"}
     J -- "No" --> R["Rollback: remove the<br/>sudo change"]
     R --> X(["Stop with error<br/>login screen untouched"])
@@ -76,9 +85,9 @@ flowchart TD
     A(["Change access mode"]) --> P{"Installation<br/>complete?"}
     P -- "No" --> P2(["Complete the<br/>installation first"])
     P -- "Yes" --> B{"Choose the mode"}
-    B -- "1" --> C["YubiKey or password<br/>(default)"]
-    B -- "2" --> D["YubiKey and password"]
-    B -- "3" --> E["YubiKey only"]
+    B -- "1" --> C["Mode 1<br/>(YubiKey or password)<br/>default"]
+    B -- "2" --> D["Mode 2<br/>(YubiKey and password)"]
+    B -- "3" --> E["Mode 3<br/>(YubiKey only)"]
     C --> T
     D --> R
     E --> R
@@ -94,7 +103,7 @@ flowchart TD
     LG --> OK(["Mode active"])
 ```
 
-In modes 2 and 3 the YubiKey is required only for users who have a registered key. Users without a key keep logging in with their password.
+In mode 2 (YubiKey and password) and mode 3 (YubiKey only) the YubiKey is required only for users who have a registered key. Users without a key keep logging in with their password.
 
 ## 4. Emergency restore (from a live system)
 
